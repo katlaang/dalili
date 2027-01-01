@@ -34,8 +34,12 @@ public record PolicyPackage(
     }
 
     public boolean isActive() {
-        LocalDate today = LocalDate.now();
-        return !today.isBefore(effectiveDate) && (expiresDate == null || !today.isAfter(expiresDate));
+        return isActiveOn(LocalDate.now());
+    }
+
+    /** The expiry date itself is the last day on which the policy is valid. */
+    public boolean isActiveOn(LocalDate date) {
+        return !date.isBefore(effectiveDate) && (expiresDate == null || !date.isAfter(expiresDate));
     }
 
     public boolean isExpired() {

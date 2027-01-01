@@ -648,6 +648,9 @@ public class ClinicalAiService {
     }
 
     private boolean shouldSyncQueueTriage(TriageAssessment assessment, QueueTicket queueTicket) {
+        if (assessment.getFinalTriageLevel() == null) {
+            return false; // A nurse has not chosen the level yet
+        }
         return !queueTicket.isTriaged()
                 || !Objects.equals(queueTicket.getTriageAssessmentId(), assessment.getId())
                 || queueTicket.getTriageLevel() != assessment.getFinalTriageLevel();

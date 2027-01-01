@@ -282,6 +282,12 @@ public class TriageAssessment {
     private TriageLevel systemTriageLevel;
 
     /**
+     * True when automated triage was off and a nurse must choose the level.
+     * Nullable so the column can be added to existing databases. Null means false.
+     */
+    private Boolean manualTriageRequired;
+
+    /**
      * Final triage level after nurse review (may differ from system suggestion).
      */
     @Enumerated(EnumType.STRING)
@@ -687,6 +693,7 @@ public class TriageAssessment {
      */
     public void setSystemTriageLevel(TriageLevel level) {
         this.systemTriageLevel = level;
+        this.manualTriageRequired = false;
         // If not yet overridden, final level follows system
         if (!this.triageOverridden) {
             this.finalTriageLevel = level;
@@ -694,9 +701,37 @@ public class TriageAssessment {
     }
 
     /**
+     * Withdraws the automated suggestion, so that only a nurse can set the level.
+     * A level the nurse has already set is kept.
+     */
+    public void requireManualTriage() {
+        this.manualTriageRequired = true;
+    }
+
+    public boolean isManualTriageRequired() {
+        return Boolean.TRUE.equals(manualTriageRequired);
+    }
+
+    /**
+     * The automated suggestion, or null when there is none. The stored column keeps its
+     * GREEN default because it cannot be null, and that default must never be shown or used.
+     */
+    public TriageLevel getSystemTriageLevel() {
+        return isManualTriageRequired() ? null : systemTriageLevel;
+    }
+
+    /** The final level, or null while a nurse still has to choose it. */
+    public TriageLevel getFinalTriageLevel() {
+        return isManualTriageRequired() && !triageOverridden ? null : finalTriageLevel;
+    }
+
+    /**
      * Accepts the system's triage recommendation without override.
      */
     public void acceptSystemTriage() {
+        if (isManualTriageRequired()) {
+            throw new IllegalStateException("There is no automated suggestion to accept");
+        }
         this.finalTriageLevel = this.systemTriageLevel;
         this.triageOverridden = false;
         this.overrideReason = null;

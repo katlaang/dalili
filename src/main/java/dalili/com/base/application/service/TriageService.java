@@ -105,6 +105,7 @@ public class TriageService {
                 staffId,
                 staffName
         );
+        requireManualTriageIfPolicyOutOfDate(assessment);
 
         assessment = triageRepository.save(assessment);
 
@@ -128,6 +129,7 @@ public class TriageService {
         String staffName = sessionContext.username();
 
         TriageAssessment reassessment = TriageAssessment.createReassessment(previous, staffId, staffName);
+        requireManualTriageIfPolicyOutOfDate(reassessment);
         reassessment = triageRepository.save(reassessment);
 
         auditService.record("TRIAGE_REASSESSMENT_STARTED", previous.getPatientId(),
@@ -136,6 +138,60 @@ public class TriageService {
                 reassessment.getId(), reassessment.getPatientId(), queueTicketId);
 
         return reassessment;
+    }
+
+    // ==================== SUGGESTED LEVEL ====================
+
+    /**
+     * Sets the suggested level, or asks for a manual one when the policy is out of date.
+     */
+    private void applySuggestedTriage(TriageAssessment assessment) {
+        TriageLevel suggested = triageCalculator.calculate(assessment);
+
+        if (!policyEscalationService.isAutomatedTriageActive()) {
+            applyManualTriage(assessment, suggested);
+            return;
+        }
+
+        assessment.setSystemTriageLevel(suggested);
+
+        // Policy engine evaluation - may escalate to emergency
+        EscalationResponse escalation = policyEscalationService.evaluate(assessment);
+        if (escalation.isEmergency()) {
+            assessment.setSystemTriageLevel(TriageLevel.RED);
+            auditService.record("TRIAGE_ESCALATED", assessment.getPatientId(),
+                    String.format("Policy engine escalated to RED. Incident: %s",
+                            escalation.incidentId()));
+        }
+    }
+
+    /**
+     * Out-of-date policy: only the calculator's own RED danger signs, such as an
+     * unresponsive patient or a ticked stroke box, are still raised. They do not come
+     * from the policy. A lower level is never suggested, because it could reassure staff
+     * without the policy's checks.
+     */
+    private void applyManualTriage(TriageAssessment assessment, TriageLevel calculated) {
+        String status = policyEscalationService.status().message();
+        if (calculated == TriageLevel.RED) {
+            assessment.setSystemTriageLevel(TriageLevel.RED);
+            auditService.record("TRIAGE_ESCALATED", assessment.getPatientId(),
+                    "Built-in danger sign raised RED. " + status);
+        } else {
+            assessment.requireManualTriage();
+            auditService.record("TRIAGE_MANUAL_REQUIRED", assessment.getPatientId(), status);
+        }
+    }
+
+    /** A new assessment starts at GREEN, which must not be usable as a suggestion. */
+    private void requireManualTriageIfPolicyOutOfDate(TriageAssessment assessment) {
+        if (!policyEscalationService.isAutomatedTriageActive()) {
+            assessment.requireManualTriage();
+        }
+    }
+
+    public PolicyEscalationService.PolicyStatus getPolicyStatus() {
+        return policyEscalationService.status();
     }
 
     // ==================== VITAL SIGNS RECORDING ====================
@@ -178,22 +234,14 @@ public class TriageService {
         }
 
         // Calculate and set system suggested triage
-        TriageLevel suggested = triageCalculator.calculate(assessment);
-        assessment.setSystemTriageLevel(suggested);
-
-        // Policy engine evaluation - may escalate to emergency
-        EscalationResponse escalation = policyEscalationService.evaluate(assessment);
-        if (escalation.isEmergency()) {
-            assessment.setSystemTriageLevel(TriageLevel.RED);
-            auditService.record("TRIAGE_ESCALATED", assessment.getPatientId(),
-                    String.format("Policy engine escalated to RED. Incident: %s",
-                            escalation.incidentId()));
-        }
+        applySuggestedTriage(assessment);
 
         assessment = triageRepository.save(assessment);
 
         auditService.record("TRIAGE_VITALS_RECORDED", assessment.getPatientId(),
-                String.format("Vitals recorded. System suggests: %s", assessment.getSystemTriageLevel()));
+                assessment.isManualTriageRequired()
+                        ? "Vitals recorded. No automated suggestion. Nurse must set the level."
+                        : String.format("Vitals recorded. System suggests: %s", assessment.getSystemTriageLevel()));
         log.info("Triage vitals recorded assessmentId={} patientId={} suggestedLevel={}",
                 assessment.getId(), assessment.getPatientId(), assessment.getSystemTriageLevel());
 
@@ -220,17 +268,7 @@ public class TriageService {
         );
 
         // Recalculate triage with red flags
-        TriageLevel suggested = triageCalculator.calculate(assessment);
-        assessment.setSystemTriageLevel(suggested);
-
-        // Policy engine evaluation - may escalate to emergency
-        EscalationResponse escalation = policyEscalationService.evaluate(assessment);
-        if (escalation.isEmergency()) {
-            assessment.setSystemTriageLevel(TriageLevel.RED);
-            auditService.record("TRIAGE_ESCALATED", assessment.getPatientId(),
-                    String.format("Policy engine escalated to RED. Incident: %s",
-                            escalation.incidentId()));
-        }
+        applySuggestedTriage(assessment);
 
         assessment = triageRepository.save(assessment);
 
@@ -329,6 +367,11 @@ public class TriageService {
         TriageAssessment assessment = triageRepository.findById(assessmentId)
                 .orElseThrow(() -> new TriageException("Assessment not found"));
 
+        if (assessment.isManualTriageRequired()) {
+            throw new TriageException("Automated triage is off, so there is no suggestion to accept. "
+                    + "Set the triage level manually.");
+        }
+
         assessment.acceptSystemTriage();
         assessment = triageRepository.save(assessment);
 
@@ -363,8 +406,10 @@ public class TriageService {
         updateQueueAfterTriage(assessment);
 
         auditService.record("TRIAGE_OVERRIDDEN", assessment.getPatientId(),
-                String.format("Triage overridden: %s → %s. Reason: %s",
-                        systemLevel, newLevel, reason));
+                systemLevel == null
+                        ? String.format("Triage level set manually: %s. Reason: %s", newLevel, reason)
+                        : String.format("Triage overridden: %s → %s. Reason: %s",
+                                systemLevel, newLevel, reason));
         log.info("Triage overridden assessmentId={} patientId={} systemLevel={} finalLevel={}",
                 assessment.getId(), assessment.getPatientId(), systemLevel, assessment.getFinalTriageLevel());
 

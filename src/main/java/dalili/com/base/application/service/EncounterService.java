@@ -405,8 +405,11 @@ public class EncounterService {
                 alerts.add(new EncounterPreview.ClinicalAlert(
                         EncounterPreview.AlertSeverity.INFO,
                         EncounterPreview.AlertType.VITAL_ABNORMALITY,
-                        "Triage overridden",
-                        String.format("Nurse override: %s → %s. Reason: %s",
+                        triage.systemTriageLevel() == null ? "Triage level set manually" : "Triage overridden",
+                        triage.systemTriageLevel() == null
+                                ? String.format("Automated triage was off. Nurse set %s. Reason: %s",
+                                triage.finalTriageLevel(), triage.overrideReason())
+                                : String.format("Nurse override: %s → %s. Reason: %s",
                                 triage.systemTriageLevel(), triage.finalTriageLevel(), triage.overrideReason())
                 ));
             }

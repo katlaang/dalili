@@ -23,6 +23,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -62,6 +63,10 @@ final class TriageServiceFixture implements AutoCloseable {
     private Patient patient;
 
     TriageServiceFixture() {
+        this(loadPolicy(LocalDate.now().plusDays(1), Clock.systemDefaultZone()));
+    }
+
+    TriageServiceFixture(PolicyEscalationService policy) {
         session.bind(UUID.randomUUID(), UUID.randomUUID(), "test-nurse", Role.NURSE, ActorType.STAFF, null);
 
         AuditService audit = new AuditService(null, null, session) {
@@ -84,8 +89,6 @@ final class TriageServiceFixture implements AutoCloseable {
                 return null;
             }
         };
-        PolicyEscalationService policy = loadPolicyInDate();
-
         service = new TriageService(
                 repository(TriageAssessmentRepository.class, assessments),
                 repository(QueueTicketRepository.class, tickets),
@@ -95,20 +98,21 @@ final class TriageServiceFixture implements AutoCloseable {
     /**
      * Loads the bundled policy with only its validity dates moved, so these tests
      * still check clinical rules after the bundled policy expires on 2027-01-01.
-     * Expiry itself is covered by PolicyExpiryTest. No clinical content is changed.
+     * No clinical content is changed. Uses the real facility override path. If an
+     * override file already exists, the test is skipped and the file is left alone.
      */
-    private static PolicyEscalationService loadPolicyInDate() {
+    static PolicyEscalationService loadPolicy(LocalDate expires, Clock clock) {
         assumeFalse(Files.exists(OVERRIDE), "A facility policy override exists. Not touching it.");
         try (InputStream in = TriageServiceFixture.class.getClassLoader().getResourceAsStream(BUNDLED)) {
             String yaml = new String(in.readAllBytes(), StandardCharsets.UTF_8)
                     .replaceFirst("(?m)^effective_date:.*$",
-                            "effective_date: \"" + LocalDate.now().minusDays(1) + "\"")
+                            "effective_date: \"" + expires.minusYears(1) + "\"")
                     .replaceFirst("(?m)^expires_date:.*$",
-                            "expires_date: \"" + LocalDate.now().plusDays(1) + "\"");
+                            "expires_date: \"" + expires + "\"");
             Files.createDirectories(OVERRIDE.getParent());
             try {
                 Files.writeString(OVERRIDE, yaml);
-                PolicyEscalationService policy = new PolicyEscalationService();
+                PolicyEscalationService policy = new PolicyEscalationService(clock);
                 policy.init();
                 return policy;
             } finally {

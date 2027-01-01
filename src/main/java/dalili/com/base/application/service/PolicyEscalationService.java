@@ -15,6 +15,9 @@ import org.springframework.stereotype.Service;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -23,6 +26,9 @@ import java.util.List;
  * <p>
  * Loads policy from YAML and provides evaluate() method for TriageService.
  * Uses existing TriageRuleEngine and EscalationOrchestrator.
+ * <p>
+ * A policy that is out of date never stops the application. It switches automated
+ * suggestions off and leaves the level to a nurse.
  */
 @Service
 public class PolicyEscalationService {
@@ -31,10 +37,21 @@ public class PolicyEscalationService {
 
     private static final String CLASSPATH_POLICY = "policies/kenya-triage-policy-2026.02.yaml";
     private static final String LOCAL_OVERRIDE = "data/policies/kenya-triage-policy-current.yaml";
+    private static final int EXPIRY_WARNING_DAYS = 60;
 
-    private TriageRuleEngine ruleEngine;
+    private final Clock clock;
+
+    private PolicyPackage policy;
     private EscalationOrchestrator orchestrator;
-    private String activePolicyVersion;
+
+    public PolicyEscalationService() {
+        this(Clock.systemDefaultZone());
+    }
+
+    /** For tests that need to move the date. */
+    PolicyEscalationService(Clock clock) {
+        this.clock = clock;
+    }
 
     @PostConstruct
     public void init() {
@@ -70,19 +87,87 @@ public class PolicyEscalationService {
             }
         }
 
-        this.ruleEngine = new TriageRuleEngine(policy);
-        this.orchestrator = new EscalationOrchestrator(ruleEngine);
-        this.activePolicyVersion = policy.version();
+        synchronized (this) {
+            this.policy = policy;
+            this.orchestrator = null;
+        }
 
-        log.info("Policy engine ready: {}", activePolicyVersion);
+        PolicyStatus status = status();
+        if (status.automatedTriageActive()) {
+            log.info("Policy engine ready: {}", status.policyVersion());
+        } else {
+            log.error("TRIAGE POLICY NOT IN DATE: {}", status.message());
+        }
+    }
+
+    /**
+     * Whether the loaded policy is in date. When false, no automated suggestion may be
+     * made and a nurse sets the level. Checked on every call, so an application that is
+     * already running also stops using a policy on the day after it expires.
+     */
+    public synchronized boolean isAutomatedTriageActive() {
+        return policy != null && policy.isActiveOn(LocalDate.now(clock));
+    }
+
+    public synchronized PolicyStatus status() {
+        if (policy == null) {
+            throw new IllegalStateException("Triage policy has not been loaded");
+        }
+        LocalDate today = LocalDate.now(clock);
+        boolean active = policy.isActiveOn(today);
+        Long daysLeft = policy.expiresDate() == null
+                ? null : ChronoUnit.DAYS.between(today, policy.expiresDate());
+
+        String message;
+        if (!active) {
+            String reason = today.isBefore(policy.effectiveDate())
+                    ? "is not valid until " + policy.effectiveDate()
+                    : "expired after " + policy.expiresDate();
+            message = "Automated triage is off. Policy " + policy.version() + " " + reason
+                    + ". A nurse must set every triage level.";
+        } else if (daysLeft != null && daysLeft <= EXPIRY_WARNING_DAYS) {
+            message = "Triage policy " + policy.version() + " is valid until " + policy.expiresDate()
+                    + " (" + daysLeft + " days left). Arrange a clinical review.";
+        } else {
+            message = "Triage policy " + policy.version() + " is in date.";
+        }
+        return new PolicyStatus(policy.version(), policy.effectiveDate(), policy.expiresDate(),
+                daysLeft, active, message);
+    }
+
+    /** Validity of the loaded policy, for staff screens and monitoring. */
+    public record PolicyStatus(
+            String policyVersion,
+            LocalDate effectiveDate,
+            LocalDate expiresDate,
+            Long daysUntilExpiry,
+            boolean automatedTriageActive,
+            String message
+    ) {
+        public boolean expiringSoon() {
+            return automatedTriageActive && daysUntilExpiry != null
+                    && daysUntilExpiry <= EXPIRY_WARNING_DAYS;
+        }
     }
 
     /**
      * Evaluate a TriageAssessment and return escalation response.
+     *
+     * @throws IllegalStateException if the policy is not in date. Callers check
+     *                               {@link #isAutomatedTriageActive()} first.
      */
     public EscalationResponse evaluate(TriageAssessment assessment) {
-        TriageRuleEngine.TriageInput input = buildTriageInput(assessment);
-        return orchestrator.evaluate(input);
+        return orchestratorInDate().evaluate(buildTriageInput(assessment));
+    }
+
+    private synchronized EscalationOrchestrator orchestratorInDate() {
+        if (!isAutomatedTriageActive()) {
+            throw new IllegalStateException("Triage policy is not in date");
+        }
+        if (orchestrator == null) {
+            orchestrator = new EscalationOrchestrator(new TriageRuleEngine(policy));
+        }
+        return orchestrator;
     }
 
     private TriageRuleEngine.TriageInput buildTriageInput(TriageAssessment assessment) {
@@ -179,6 +264,6 @@ public class PolicyEscalationService {
     }
 
     public boolean isReady() {
-        return ruleEngine != null && orchestrator != null;
+        return isAutomatedTriageActive();
     }
 }

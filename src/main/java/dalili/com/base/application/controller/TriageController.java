@@ -1,6 +1,7 @@
 package dalili.com.base.application.controller;
 
 import dalili.com.base.application.service.ClinicalAiService;
+import dalili.com.base.application.service.PolicyEscalationService;
 import dalili.com.base.application.service.TriageService;
 import dalili.com.base.domain.triage.TriageAssessment;
 import dalili.com.base.domain.triage.TriageLevel;
@@ -54,6 +55,21 @@ public class TriageController {
     public TriageController(TriageService triageService, ClinicalAiService clinicalAiService) {
         this.triageService = triageService;
         this.clinicalAiService = clinicalAiService;
+    }
+
+    // ==================== POLICY STATUS ====================
+
+    /**
+     * Reports whether automated triage is on. Staff screens show the message when it is off
+     * or when the policy is close to its expiry date.
+     */
+    @Operation(
+            summary = "Get triage policy status",
+            description = "Returns the policy version, its expiry date and whether automated triage is on."
+    )
+    @GetMapping("/policy-status")
+    public ResponseEntity<PolicyEscalationService.PolicyStatus> getPolicyStatus() {
+        return ResponseEntity.ok(triageService.getPolicyStatus());
     }
 
     // ==================== ASSESSMENT CREATION ====================
@@ -814,7 +830,10 @@ public class TriageController {
             String assessedByStaffName,
 
             @Schema(description = "Whether this is a reassessment")
-            boolean isReassessment
+            boolean isReassessment,
+
+            @Schema(description = "True when automated triage is off for this assessment and a nurse must set the level")
+            boolean manualTriageRequired
     ) {
         /**
          * Creates an AssessmentResponse from a TriageAssessment entity.
@@ -878,7 +897,8 @@ public class TriageController {
                     a.isElderly(),
                     a.getAssessedAt(),
                     a.getAssessedByStaffName(),
-                    a.isReassessment()
+                    a.isReassessment(),
+                    a.isManualTriageRequired()
             );
         }
     }

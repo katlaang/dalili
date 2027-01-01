@@ -112,4 +112,14 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: gradle
-      - run: sh gradlew test --tests "*DaliliApplicationTests"
+      - name: Start with the bundled policy
+        run: sh gradlew test --tests "*DaliliApplicationTests"
+      # Same rules with a past expiry date. The app must start with automated triage off.
+      - name: Start with an expired policy
+        run: |
+          mkdir -p data/policies
+          sed -e 's/^effective_date:.*/effective_date: "2025-01-01"/' -e 's/^expires_date:.*/expires_date: "2025-12-31"/' \
+            src/main/resources/policies/kenya-triage-policy-2026.02.yaml > data/policies/kenya-triage-policy-current.yaml
+          sh gradlew test --rerun --tests "*DaliliApplicationTests"
+          docker exec "${{ job.services.postgres.id }}" psql -U postgres -d dalili -tAc "SELECT event_type, details FROM audit_events WHERE event_type = 'TRIAGE_AUTOMATION_OFF'" | tee audit.txt
+          grep -q "expired after 2025-12-31" audit.txt

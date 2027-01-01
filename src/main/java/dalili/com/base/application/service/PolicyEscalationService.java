@@ -29,7 +29,7 @@ import java.util.List;
  * Uses existing TriageRuleEngine and EscalationOrchestrator.
  * <p>
  * A policy that is out of date never stops the application. It switches automated
- * suggestions off and leaves the level to a nurse.
+ * suggestions off and leaves the level to a nurse. Emergency words still alert staff.
  */
 @Service
 public class PolicyEscalationService {
@@ -44,6 +44,8 @@ public class PolicyEscalationService {
 
     private PolicyPackage policy;
     private EscalationOrchestrator orchestrator;
+    /** Used only to alert staff, so it keeps working when the policy is out of date. */
+    private EscalationOrchestrator alertOrchestrator;
 
     public PolicyEscalationService() {
         this(Clock.systemDefaultZone());
@@ -91,6 +93,7 @@ public class PolicyEscalationService {
         synchronized (this) {
             this.policy = policy;
             this.orchestrator = null;
+            this.alertOrchestrator = new EscalationOrchestrator(TriageRuleEngine.forAlertsOnly(policy));
         }
 
         PolicyStatus status = status();
@@ -125,7 +128,7 @@ public class PolicyEscalationService {
                     ? "is not valid until " + policy.effectiveDate()
                     : "expired after " + policy.expiresDate();
             message = "Automated triage is off. Policy " + policy.version() + " " + reason
-                    + ". A nurse must set every triage level.";
+                    + ". A nurse must set every triage level. Emergency alerts stay on.";
         } else if (daysLeft != null && daysLeft <= EXPIRY_WARNING_DAYS) {
             message = "Triage policy " + policy.version() + " is valid until " + policy.expiresDate()
                     + " (" + daysLeft + " days left). Arrange a clinical review.";
@@ -164,18 +167,26 @@ public class PolicyEscalationService {
 
     /**
      * The policy rules that make this text an emergency, or an empty list if there are none.
-     * Used before vital signs exist, at booking and check-in.
+     * Used to alert staff at booking, check-in and in nursing notes. It never sets a level,
+     * so it also runs when the policy is out of date.
      */
     public List<String> findEmergencySigns(String text, LocalDate dateOfBirth, Patient.Sex sex) {
         int ageYears = dateOfBirth != null
                 ? java.time.Period.between(dateOfBirth, LocalDate.now(clock)).getYears() : 30;
-        EscalationResponse response = orchestratorInDate().evaluate(TriageRuleEngine.TriageInput.builder()
+        EscalationResponse response = alertOrchestrator().evaluate(TriageRuleEngine.TriageInput.builder()
                 .ageYears(ageYears)
                 .sex(policySex(sex))
                 .chiefComplaint(text)
                 .symptoms(List.of(text))
                 .build());
         return response.isEmergency() ? response.reasons() : List.of();
+    }
+
+    private synchronized EscalationOrchestrator alertOrchestrator() {
+        if (alertOrchestrator == null) {
+            throw new IllegalStateException("Triage policy has not been loaded");
+        }
+        return alertOrchestrator;
     }
 
     private synchronized EscalationOrchestrator orchestratorInDate() {

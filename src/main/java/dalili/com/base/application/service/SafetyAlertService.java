@@ -18,8 +18,6 @@ import dalili.com.base.interfaces.security.AuditGuard;
 import dalili.com.base.repository.queue.QueueTicketRepository;
 import dalili.com.base.repository.safety.SafetyAlertRepository;
 import dalili.com.base.repository.triage.TriageAssessmentRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,8 +44,6 @@ public class SafetyAlertService {
     /** Both periods need a clinician's approval. */
     static final Duration REPEAT_WINDOW = Duration.ofHours(72);
     static final Duration WORSENING_WINDOW = Duration.ofDays(30);
-
-    private static final Logger log = LoggerFactory.getLogger(SafetyAlertService.class);
 
     private final SafetyAlertRepository alertRepository;
     private final TriageAssessmentRepository triageRepository;
@@ -140,7 +136,7 @@ public class SafetyAlertService {
                         current.getChiefComplaint()));
     }
 
-    /** Does not use the triage policy, so it also works when the policy is out of date. */
+    /** Does not use the triage policy, so it works when the policy is out of date. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void checkEarlyWarningScore(SafetyEvents.TriageLevelChanged event) {
         TriageAssessment current = triageRepository.findById(event.assessmentId()).orElse(null);
@@ -161,10 +157,6 @@ public class SafetyAlertService {
     }
 
     private void checkEmergencyWords(UUID patientId, UUID ticketId, UUID appointmentId, String text) {
-        if (!policyEscalationService.isAutomatedTriageActive()) {
-            log.warn("Emergency word check is off because the triage policy is out of date");
-            return;
-        }
         Patient patient = patientService.findById(patientId);
         List<String> reasons = policyEscalationService.findEmergencySigns(
                 text, patient.getDateOfBirth(), patient.getSex());
@@ -263,7 +255,7 @@ public class SafetyAlertService {
         auditService.record("SAFETY_ALERTS_VIEWED", ticket.getPatientId(), "ticket=" + ticketId);
         News2 news2 = triageRepository.findTopByQueueTicketIdOrderByAssessedAtDesc(ticketId)
                 .map(News2::of).orElse(null);
-        return new TicketSafetyView(alerts, visits, policyEscalationService.isAutomatedTriageActive(), news2);
+        return new TicketSafetyView(alerts, visits, true, news2);
     }
 
     @Transactional
@@ -291,8 +283,8 @@ public class SafetyAlertService {
     }
 
     /**
-     * @param emergencyCheckActive false when the policy is out of date. No alert then does
-     *                             not mean that no emergency sign was reported.
+     * @param emergencyCheckActive always true, because the check no longer stops when the policy
+     *                             expires. Kept for staff screens that still read it.
      * @param news2                null before triage starts
      */
     public record TicketSafetyView(

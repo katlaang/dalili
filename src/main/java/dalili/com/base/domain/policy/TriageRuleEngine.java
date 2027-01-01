@@ -17,10 +17,22 @@ public class TriageRuleEngine {
     private final DeniedSymptoms deniedSymptoms;
 
     public TriageRuleEngine(PolicyPackage policy) {
+        this(policy, true);
+    }
+
+    /**
+     * For safety alerts only, never for a triage level. Also accepts a policy that is out of
+     * date, because missing an emergency is worse than calling a nurse on an old rule.
+     */
+    public static TriageRuleEngine forAlertsOnly(PolicyPackage policy) {
+        return new TriageRuleEngine(policy, false);
+    }
+
+    private TriageRuleEngine(PolicyPackage policy, boolean mustBeInDate) {
         if (policy == null) {
             throw new IllegalArgumentException("Policy package is required");
         }
-        if (!policy.isActive()) {
+        if (mustBeInDate && !policy.isActive()) {
             throw new IllegalArgumentException("Policy is not active: " + policy.version());
         }
         this.policy = policy;

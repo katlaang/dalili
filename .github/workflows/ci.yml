@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Synthetic data only. This repository is public, so its logs and reports are too.
+# No AI key is set, so no data is sent to an AI provider.
+env:
+  DALILI_AI_ENABLED: "false"
+
+jobs:
+  build:
+    name: Compile and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      # gradlew is not committed as executable, so it is run through sh.
+      - run: sh gradlew testClasses test --tests "*ApiQueryLoggingInterceptorTest"
+
+  triage-safety:
+    name: Triage safety
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      # Fails until the known triage defects are fixed. Do not add
+      # continue-on-error, change thresholds or edit expected results.
+      - run: >
+          sh gradlew test
+          --tests "*TriageClinicalCasesTest"
+          --tests "*TriageExecutionPathTest"
+          --tests "*PolicyExpiryTest"
+      - name: Summarise results
+        if: always()
+        run: |
+          python3 - >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          rows = []
+          for path in sorted(glob.glob("build/test-results/test/*.xml")):
+              for case in ET.parse(path).getroot().iter("testcase"):
+                  problem = case.find("failure")
+                  if problem is None:
+                      problem = case.find("error")
+                  state = "Fail" if problem is not None else "Skipped" if case.find("skipped") is not None else "Pass"
+                  rows.append((state, case.get("name"), case.get("classname").split(".")[-1]))
+          print("## Triage safety results\n")
+          if not rows:
+              print("No test results were produced. Check the build log.")
+          else:
+              print(f"{sum(r[0] == 'Pass' for r in rows)} passed, {sum(r[0] == 'Fail' for r in rows)} failed, {sum(r[0] == 'Skipped' for r in rows)} skipped\n")
+              print("| Result | Test | Class |\n|---|---|---|")
+              for state, name, cls in rows:
+                  print("| " + " | ".join((state, name.replace("|", "/"), cls)) + " |")
+          PY
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: triage-safety-report
+          path: |
+            build/reports/tests/test
+            build/test-results/test
+          retention-days: 30
+
+  app-startup:
+    name: App starts with PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: dalili
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/dalili
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: ci-only
+      DALILI_JWT_SECRET: ci-only-not-a-real-secret-0123456789abcdef
+      DALILI_KIOSK_DEFAULT_DEVICE_SECRET: ci-only-not-a-real-secret
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - run: sh gradlew test --tests "*DaliliApplicationTests"

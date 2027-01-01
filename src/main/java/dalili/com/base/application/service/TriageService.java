@@ -156,13 +156,18 @@ public class TriageService {
         assessment.setSystemTriageLevel(suggested);
 
         // Policy engine evaluation - may escalate to emergency
-        EscalationResponse escalation = policyEscalationService.evaluate(assessment);
+        EscalationResponse escalation = policyEscalationService.evaluate(assessment, recordedSex(assessment));
         if (escalation.isEmergency()) {
             assessment.setSystemTriageLevel(TriageLevel.RED);
             auditService.record("TRIAGE_ESCALATED", assessment.getPatientId(),
                     String.format("Policy engine escalated to RED. Incident: %s",
                             escalation.incidentId()));
         }
+    }
+
+    private Patient.Sex recordedSex(TriageAssessment assessment) {
+        Patient patient = patientService.findById(assessment.getPatientId());
+        return patient != null ? patient.getSex() : null;
     }
 
     /**

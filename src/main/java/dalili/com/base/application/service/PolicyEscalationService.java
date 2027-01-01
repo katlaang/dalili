@@ -2,6 +2,7 @@ package dalili.com.base.application.service;
 
 import dalili.com.base.domain.escalation.EscalationOrchestrator;
 import dalili.com.base.domain.escalation.EscalationResponse;
+import dalili.com.base.domain.patient.model.Patient;
 import dalili.com.base.domain.policy.PolicyLoader;
 import dalili.com.base.domain.policy.PolicyPackage;
 import dalili.com.base.domain.policy.TriageRuleEngine;
@@ -153,11 +154,12 @@ public class PolicyEscalationService {
     /**
      * Evaluate a TriageAssessment and return escalation response.
      *
+     * @param sex the patient's recorded sex, or null if it is not known
      * @throws IllegalStateException if the policy is not in date. Callers check
      *                               {@link #isAutomatedTriageActive()} first.
      */
-    public EscalationResponse evaluate(TriageAssessment assessment) {
-        return orchestratorInDate().evaluate(buildTriageInput(assessment));
+    public EscalationResponse evaluate(TriageAssessment assessment, Patient.Sex sex) {
+        return orchestratorInDate().evaluate(buildTriageInput(assessment, sex));
     }
 
     private synchronized EscalationOrchestrator orchestratorInDate() {
@@ -170,10 +172,10 @@ public class PolicyEscalationService {
         return orchestrator;
     }
 
-    private TriageRuleEngine.TriageInput buildTriageInput(TriageAssessment assessment) {
+    private TriageRuleEngine.TriageInput buildTriageInput(TriageAssessment assessment, Patient.Sex sex) {
         TriageRuleEngine.TriageInput.Builder builder = TriageRuleEngine.TriageInput.builder()
                 .ageYears(calculateAge(assessment))
-                .sex(null) // Sex is not currently captured on TriageAssessment
+                .sex(policySex(sex))
                 .chiefComplaint(assessment.getChiefComplaint())
                 .nurseNotes(assessment.getNursingNotes());
 
@@ -187,6 +189,16 @@ public class PolicyEscalationService {
         }
 
         return builder.build();
+    }
+
+    /** The policy knows only "M" and "F". Anything else is passed as not known. */
+    private String policySex(Patient.Sex sex) {
+        if (sex == null) return null;
+        return switch (sex) {
+            case MALE -> "M";
+            case FEMALE -> "F";
+            case OTHER, UNKNOWN -> null;
+        };
     }
 
     private VitalSigns buildVitalSigns(TriageAssessment assessment) {

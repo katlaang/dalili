@@ -51,6 +51,7 @@ jobs:
           --tests "*TriageClinicalCasesTest"
           --tests "*TriageExecutionPathTest"
           --tests "*PolicyExpiryTest"
+          --tests "*EmergencyOverrideTest"
       - name: Summarise results
         if: always()
         run: |

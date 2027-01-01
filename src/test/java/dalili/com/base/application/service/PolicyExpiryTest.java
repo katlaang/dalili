@@ -67,7 +67,7 @@ class PolicyExpiryTest {
     void expiredPolicyIsNeverEvaluated() {
         PolicyEscalationService policy = policyExpiring(TODAY.minusDays(1));
 
-        assertThrows(IllegalStateException.class, () -> policy.evaluate(null));
+        assertThrows(IllegalStateException.class, () -> policy.evaluate(null, null));
     }
 
     // ---- Manual triage ----

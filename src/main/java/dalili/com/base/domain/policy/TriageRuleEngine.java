@@ -85,6 +85,15 @@ public class TriageRuleEngine {
         // 4. Determine alert level
         AlertLevel alertLevel = policy.escalationScoring().determineLevel(totalPoints);
 
+        // Layer 1 of the policy: an emergency vital, an emergency symptom cluster or a
+        // critical phrase is an EMERGENCY by itself. It bypasses scoring, so one finding is
+        // enough. Points are still totalled for the audit record.
+        boolean emergencyOverride = highestAcuity == AcuityLevel.EMERGENCY
+                || redFlagResult.hasCriticalMatch();
+        if (emergencyOverride) {
+            alertLevel = AlertLevel.LEVEL_3;
+        }
+
         // 5. If Level 3, force EMERGENCY acuity
         if (alertLevel == AlertLevel.LEVEL_3 && highestAcuity != AcuityLevel.EMERGENCY) {
             highestAcuity = AcuityLevel.EMERGENCY;

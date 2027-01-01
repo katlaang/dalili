@@ -38,7 +38,11 @@ public record SymptomCluster(
 
     public ClusterMatchResult evaluate(Set<String> patientSymptoms, int ageYears, String patientSex) {
         if (ageGroup != null && !matchesAgeGroup(ageYears)) return ClusterMatchResult.noMatch(id);
-        if (sex != null && !sex.equalsIgnoreCase(patientSex)) return ClusterMatchResult.noMatch(id);
+        // Skip a sex-specific rule only when a different sex is recorded. If the sex is not
+        // known, the rule still runs, so a missing field cannot hide an emergency.
+        if (sex != null && patientSex != null && !sex.equalsIgnoreCase(patientSex)) {
+            return ClusterMatchResult.noMatch(id);
+        }
 
         Set<String> normalized = patientSymptoms.stream()
                 .map(String::toLowerCase).map(String::trim)

@@ -31,6 +31,11 @@ public class SafetyAlertListener {
     }
 
     @TransactionalEventListener(fallbackExecution = true)
+    public void onNursingNotes(SafetyEvents.NursingNotesRecorded event) {
+        run(() -> safetyAlertService.checkNursingNotes(event));
+    }
+
+    @TransactionalEventListener(fallbackExecution = true)
     public void onTriageLevel(SafetyEvents.TriageLevelChanged event) {
         run(() -> safetyAlertService.checkForWorsening(event));
     }

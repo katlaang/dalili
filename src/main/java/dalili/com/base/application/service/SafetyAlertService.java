@@ -111,6 +111,13 @@ public class SafetyAlertService {
         }
     }
 
+    /** Tells other staff, even when the nurse has already set a lower level. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void checkNursingNotes(SafetyEvents.NursingNotesRecorded event) {
+        if (event.queueTicketId() == null || isBlank(event.notes())) return;
+        checkEmergencyWords(event.patientId(), event.queueTicketId(), null, event.notes());
+    }
+
     /** Also runs for planned follow-ups, where getting worse is what matters. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void checkForWorsening(SafetyEvents.TriageLevelChanged event) {

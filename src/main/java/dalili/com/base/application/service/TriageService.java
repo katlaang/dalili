@@ -171,6 +171,29 @@ public class TriageService {
         }
     }
 
+    /**
+     * Notes can raise the suggestion to RED but never lower it. A level the nurse has set
+     * is kept, and the safety alert tells staff instead.
+     */
+    private boolean raiseIfNotesDescribeEmergency(TriageAssessment assessment) {
+        if (!policyEscalationService.isAutomatedTriageActive()
+                || assessment.getSystemTriageLevel() == TriageLevel.RED) {
+            return false;
+        }
+        EscalationResponse escalation = policyEscalationService.evaluate(assessment, recordedSex(assessment));
+        if (!escalation.isEmergency()) {
+            return false;
+        }
+        assessment.setSystemTriageLevel(TriageLevel.RED);
+        auditService.record("TRIAGE_ESCALATED", assessment.getPatientId(),
+                String.format("Nursing notes raised the suggestion to RED. Incident: %s", escalation.incidentId()));
+        return true;
+    }
+
+    private static boolean hasText(String text) {
+        return text != null && !text.isBlank();
+    }
+
     private Patient.Sex recordedSex(TriageAssessment assessment) {
         Patient patient = patientService.findById(assessment.getPatientId());
         return patient != null ? patient.getSex() : null;
@@ -360,12 +383,22 @@ public class TriageService {
             );
         }
 
+        boolean raised = hasText(observations.nursingNotes()) && raiseIfNotesDescribeEmergency(assessment);
+
         assessment = triageRepository.save(assessment);
 
         auditService.record("TRIAGE_OBSERVATIONS_RECORDED", assessment.getPatientId(),
                 "Clinical observations recorded");
         log.info("Clinical observations recorded assessmentId={} patientId={}",
                 assessment.getId(), assessment.getPatientId());
+
+        if (hasText(observations.nursingNotes())) {
+            eventPublisher.publishEvent(new SafetyEvents.NursingNotesRecorded(
+                    assessment.getPatientId(), assessment.getQueueTicketId(), observations.nursingNotes()));
+        }
+        if (raised) {
+            eventPublisher.publishEvent(new SafetyEvents.TriageLevelChanged(assessment.getId()));
+        }
 
         return assessment;
     }

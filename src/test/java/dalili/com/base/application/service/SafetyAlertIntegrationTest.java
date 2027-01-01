@@ -202,6 +202,23 @@ class SafetyAlertIntegrationTest {
     }
 
     @Test
+    void emergencyInNursingNotesAlertsEvenAfterTheNurseSetALevel() {
+        QueueTicket ticket = walkIn("feels unwell");
+        TriageAssessment a = triage.beginAssessment(ticket.getId(), "feels unwell");
+        triage.overrideTriage(a.getId(), TriageLevel.YELLOW, "Seen and stable");
+        triage.recordClinicalObservations(a.getId(), notes("vomiting blood"));
+
+        assertEquals(List.of(AlertType.EMERGENCY_SIGN), alerts(ticket));
+        assertEquals("YELLOW", jdbc.queryForObject(
+                "select triage_level from queue_tickets where id = ?", String.class, ticket.getId()));
+    }
+
+    @Test
+    void deniedEmergencyWordsDoNotAlert() {
+        assertEquals(List.of(), alerts(walkIn("routine refill. denies difficulty breathing")));
+    }
+
+    @Test
     void alertsNeverChangeTheTriageLevel() {
         QueueTicket ticket = walkIn(EMERGENCY);
 
@@ -222,6 +239,11 @@ class SafetyAlertIntegrationTest {
 
     private List<AlertType> alerts(QueueTicket ticket) {
         return safety.getTicketView(ticket.getId()).alerts().stream().map(a -> a.getType()).sorted().toList();
+    }
+
+    private static TriageService.ClinicalObservationsInput notes(String notes) {
+        return new TriageService.ClinicalObservationsInput(null, null, null, null, notes,
+                null, null, null, null, null, null, null, null, false, null, false, null);
     }
 
     private QueueTicket walkIn(String complaint) {

@@ -14,6 +14,7 @@ import java.util.*;
 public class TriageRuleEngine {
 
     private final PolicyPackage policy;
+    private final DeniedSymptoms deniedSymptoms;
 
     public TriageRuleEngine(PolicyPackage policy) {
         if (policy == null) {
@@ -23,15 +24,21 @@ public class TriageRuleEngine {
             throw new IllegalArgumentException("Policy is not active: " + policy.version());
         }
         this.policy = policy;
+
+        List<String> symptoms = new ArrayList<>();
+        policy.redFlagPhrases().getAllRules().forEach(rule -> symptoms.add(rule.phrase()));
+        policy.symptomClusters().forEach(cluster -> symptoms.addAll(cluster.symptoms()));
+        this.deniedSymptoms = new DeniedSymptoms(symptoms);
     }
 
     /**
      * Perform full triage evaluation.
      *
-     * @param input Patient data including vitals, symptoms, demographics
+     * @param original Patient data including vitals, symptoms, demographics
      * @return Complete triage result with acuity, alerts, protocols, and suggestions
      */
-    public TriageResult evaluate(TriageInput input) {
+    public TriageResult evaluate(TriageInput original) {
+        TriageInput input = withoutDeniedSymptoms(original);
         Instant evaluatedAt = Instant.now();
         int totalPoints = 0;
         List<String> reasons = new ArrayList<>();
@@ -48,6 +55,11 @@ public class TriageRuleEngine {
         for (ThresholdViolation violation : vitalEval.violations()) {
             totalPoints += policy.escalationScoring().points().criticalVital();
             reasons.add("Vital: " + violation.describe());
+        }
+
+        List<String> denied = deniedIn(original);
+        if (!denied.isEmpty()) {
+            reasons.add("Patient denied, not counted: " + String.join(", ", denied));
         }
 
         // 2. Scan for red flag phrases
@@ -125,6 +137,23 @@ public class TriageRuleEngine {
                 rankedSuggestions,
                 suggestedTests.stream().distinct().toList()
         );
+    }
+
+    private List<String> deniedIn(TriageInput input) {
+        List<String> fields = new ArrayList<>(Arrays.asList(input.chiefComplaint(), input.nurseNotes()));
+        if (input.symptoms() != null) fields.addAll(input.symptoms());
+        return fields.stream().flatMap(field -> deniedSymptoms.find(field).stream()).distinct().toList();
+    }
+
+    /** Each field is checked by itself, so a word in one cannot deny a symptom in the next. */
+    private TriageInput withoutDeniedSymptoms(TriageInput input) {
+        return new TriageInput(
+                input.vitals(),
+                input.symptoms() == null ? null : input.symptoms().stream().map(deniedSymptoms::remove).toList(),
+                deniedSymptoms.remove(input.chiefComplaint()),
+                deniedSymptoms.remove(input.nurseNotes()),
+                input.ageYears(),
+                input.sex());
     }
 
     private ThresholdEvaluation evaluateVitals(TriageInput input) {

@@ -52,6 +52,7 @@ jobs:
           --tests "*TriageExecutionPathTest"
           --tests "*PolicyExpiryTest"
           --tests "*EmergencyOverrideTest"
+          --tests "*DeniedSymptomsTest"
       - name: Summarise results
         if: always()
         run: |

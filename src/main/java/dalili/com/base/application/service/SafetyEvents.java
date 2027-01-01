@@ -15,6 +15,9 @@ public final class SafetyEvents {
     public record ComplaintReported(UUID patientId, UUID queueTicketId, String complaint) {
     }
 
+    public record NursingNotesRecorded(UUID patientId, UUID queueTicketId, String notes) {
+    }
+
     public record TriageLevelChanged(UUID assessmentId) {
     }
 }

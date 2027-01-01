@@ -31,8 +31,8 @@ class TriageExecutionPathTest {
     }
 
     /**
-     * The policy engine reads nursing notes, but saving notes does not recalculate
-     * the level. Clinician to confirm that it should.
+     * An emergency found while talking to the patient must not be missed because it was
+     * typed in the notes. Clinician to confirm.
      */
     @Test
     void emergencyInNursingNotesUpdatesTheLevel() {
@@ -43,6 +43,32 @@ class TriageExecutionPathTest {
                     a.getId(), nursingNotes("vomiting blood and difficulty breathing"));
 
             assertEquals(TriageLevel.RED, updated.getSystemTriageLevel());
+        }
+    }
+
+    /** Notes saved before vital signs must not turn into a "not urgent" suggestion. */
+    @Test
+    void ordinaryNotesDoNotChangeTheLevel() {
+        try (TriageServiceFixture f = new TriageServiceFixture()) {
+            TriageAssessment a = f.begin(360, Sex.MALE, "feels unwell");
+            TriageLevel before = a.getSystemTriageLevel();
+
+            assertEquals(before, f.service.recordClinicalObservations(
+                    a.getId(), nursingNotes("resting, denies difficulty breathing")).getSystemTriageLevel());
+        }
+    }
+
+    @Test
+    void notesDoNotReplaceTheLevelTheNurseChose() {
+        try (TriageServiceFixture f = new TriageServiceFixture()) {
+            TriageAssessment a = f.begin(360, Sex.MALE, "feels unwell");
+            f.service.recordVitals(a.getId(), heartRate(75));
+            f.service.overrideTriage(a.getId(), TriageLevel.YELLOW, "Seen and stable");
+            TriageAssessment updated = f.service.recordClinicalObservations(
+                    a.getId(), nursingNotes("vomiting blood"));
+
+            assertEquals(TriageLevel.RED, updated.getSystemTriageLevel());
+            assertEquals(TriageLevel.YELLOW, updated.getFinalTriageLevel());
         }
     }
 

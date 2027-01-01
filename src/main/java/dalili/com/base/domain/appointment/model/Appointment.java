@@ -54,6 +54,14 @@ public class Appointment {
     @Column(length = 500)
     private String reason;
 
+    /**
+     * Why the patient is coming. Null for older bookings, which are treated as a new problem
+     * so that a repeat complaint is not hidden.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private VisitType visitType;
+
     @Column(nullable = false)
     private Instant scheduledAt;
 
@@ -268,6 +276,16 @@ public class Appointment {
         }
         return !now.isBefore(this.checkInWindowOpensAt) && !now.isAfter(this.checkInWindowClosesAt);
     }
+
+    public void setVisitType(VisitType visitType) {
+        this.visitType = visitType;
+    }
+
+    public boolean isPlannedFollowUp() {
+        return visitType == VisitType.FOLLOW_UP;
+    }
+
+    public enum VisitType {NEW_PROBLEM, FOLLOW_UP}
 
     public void setReason(String reason) {
         this.reason = normalize(reason, 500);

@@ -82,7 +82,8 @@ final class TriageServiceFixture implements AutoCloseable {
                 return patient;
             }
         };
-        QueueService queue = new QueueService(null, null, null, patients, null, null, audit, guard, session) {
+        QueueService queue = new QueueService(null, null, null, patients, null, null, audit, guard, session, event -> {
+        }) {
             @Override
             public QueueTicket updateTriageLevel(UUID ticketId, TriageLevel level, UUID assessmentId) {
                 levelSentToQueue = level;
@@ -92,7 +93,8 @@ final class TriageServiceFixture implements AutoCloseable {
         service = new TriageService(
                 repository(TriageAssessmentRepository.class, assessments),
                 repository(QueueTicketRepository.class, tickets),
-                patients, queue, new TriageCalculator(), audit, guard, session, policy);
+                patients, queue, new TriageCalculator(), audit, guard, session, policy, event -> {
+        });
     }
 
     /**

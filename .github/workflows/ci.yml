@@ -31,7 +31,7 @@ jobs:
           java-version: "21"
           cache: gradle
       # gradlew is not committed as executable, so it is run through sh.
-      - run: sh gradlew testClasses test --tests "*ApiQueryLoggingInterceptorTest"
+      - run: sh gradlew testClasses test --tests "*ApiQueryLoggingInterceptorTest" --tests "*ComplaintMatcherTest"
 
   triage-safety:
     name: Triage safety
@@ -115,6 +115,8 @@ jobs:
           cache: gradle
       - name: Start with the bundled policy
         run: sh gradlew test --tests "*DaliliApplicationTests"
+      - name: Safety alerts for booking, check-in and triage
+        run: sh gradlew test --tests "*SafetyAlertIntegrationTest"
       # Same rules with a past expiry date. The app must start with automated triage off.
       - name: Start with an expired policy
         run: |

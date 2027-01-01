@@ -10,6 +10,7 @@ import dalili.com.base.interfaces.security.AuditGuard;
 import dalili.com.base.repository.queue.QueueTicketRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +38,7 @@ public class AppointmentService {
     private final AuditService auditService;
     private final AuditGuard auditGuard;
     private final SessionContext sessionContext;
+    private final ApplicationEventPublisher eventPublisher;
 
     public AppointmentService(
             AppointmentRepository appointmentRepository,
@@ -46,7 +48,8 @@ public class AppointmentService {
             FacilityWorkflowConfigService facilityConfigService,
             AuditService auditService,
             AuditGuard auditGuard,
-            SessionContext sessionContext
+            SessionContext sessionContext,
+            ApplicationEventPublisher eventPublisher
     ) {
         this.appointmentRepository = appointmentRepository;
         this.queueService = queueService;
@@ -56,6 +59,7 @@ public class AppointmentService {
         this.auditService = auditService;
         this.auditGuard = auditGuard;
         this.sessionContext = sessionContext;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -85,7 +89,9 @@ public class AppointmentService {
         appointment.assignClinician(input.clinicianId(), input.clinicianName(), input.clinicianEmployeeId());
         appointment.setDepartment(input.departmentCode(), input.departmentName());
         appointment.setFacility(workflowConfig.getFacilityCode(), workflowConfig.getFacilityName());
-        appointment.setReason(input.reason());
+        // Front desk staff must not store clinical detail. The reason is still checked below.
+        appointment.setReason(sessionContext.role() == Role.RECEPTIONIST ? null : input.reason());
+        appointment.setVisitType(input.visitType());
 
         appointment = appointmentRepository.save(appointment);
         log.info("Appointment scheduled appointmentId={} patientId={} scheduledAt={}",
@@ -96,6 +102,9 @@ public class AppointmentService {
                 appointment.getPatientId(),
                 "appointmentId=" + appointment.getId() + ", scheduledAt=" + appointment.getScheduledAt()
         );
+
+        eventPublisher.publishEvent(new SafetyEvents.AppointmentBooked(
+                appointment.getPatientId(), appointment.getId(), input.reason()));
 
         return appointment;
     }
@@ -425,7 +434,8 @@ public class AppointmentService {
             String clinicianEmployeeId,
             String departmentCode,
             String departmentName,
-            String reason
+            String reason,
+            Appointment.VisitType visitType
     ) {
     }
 

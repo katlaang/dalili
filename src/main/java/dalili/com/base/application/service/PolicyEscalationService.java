@@ -162,6 +162,22 @@ public class PolicyEscalationService {
         return orchestratorInDate().evaluate(buildTriageInput(assessment, sex));
     }
 
+    /**
+     * The policy rules that make this text an emergency, or an empty list if there are none.
+     * Used before vital signs exist, at booking and check-in.
+     */
+    public List<String> findEmergencySigns(String text, LocalDate dateOfBirth, Patient.Sex sex) {
+        int ageYears = dateOfBirth != null
+                ? java.time.Period.between(dateOfBirth, LocalDate.now(clock)).getYears() : 30;
+        EscalationResponse response = orchestratorInDate().evaluate(TriageRuleEngine.TriageInput.builder()
+                .ageYears(ageYears)
+                .sex(policySex(sex))
+                .chiefComplaint(text)
+                .symptoms(List.of(text))
+                .build());
+        return response.isEmergency() ? response.reasons() : List.of();
+    }
+
     private synchronized EscalationOrchestrator orchestratorInDate() {
         if (!isAutomatedTriageActive()) {
             throw new IllegalStateException("Triage policy is not in date");

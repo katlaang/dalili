@@ -5,6 +5,7 @@ import dalili.com.base.application.service.AppointmentService;
 import dalili.com.base.application.service.FacilityWorkflowConfigService;
 import dalili.com.base.application.service.PatientDataAccessService;
 import dalili.com.base.application.service.PatientService;
+import dalili.com.base.application.service.SafetyAlertService;
 import dalili.com.base.domain.appointment.model.Appointment;
 import dalili.com.base.domain.user.model.Role;
 import dalili.com.base.interfaces.security.AuditGuard;
@@ -32,6 +33,7 @@ public class AppointmentController {
     private final FacilityWorkflowConfigService facilityWorkflowConfigService;
     private final AuditGuard auditGuard;
     private final SessionContext sessionContext;
+    private final SafetyAlertService safetyAlertService;
 
     public AppointmentController(
             AppointmentService appointmentService,
@@ -39,7 +41,8 @@ public class AppointmentController {
             PatientDataAccessService patientDataAccessService,
             FacilityWorkflowConfigService facilityWorkflowConfigService,
             AuditGuard auditGuard,
-            SessionContext sessionContext
+            SessionContext sessionContext,
+            SafetyAlertService safetyAlertService
     ) {
         this.appointmentService = appointmentService;
         this.patientService = patientService;
@@ -47,6 +50,7 @@ public class AppointmentController {
         this.facilityWorkflowConfigService = facilityWorkflowConfigService;
         this.auditGuard = auditGuard;
         this.sessionContext = sessionContext;
+        this.safetyAlertService = safetyAlertService;
     }
 
     private static String formatInstant(Instant value) {
@@ -92,7 +96,9 @@ public class AppointmentController {
                 currentRole == Role.RECEPTIONIST ? null : appointment.getReason(),
                 formatInstant(appointment.getCheckedInAt()),
                 appointment.getQueueTicketId(),
-                appointment.getDeactivationReason()
+                appointment.getDeactivationReason(),
+                appointment.getVisitType(),
+                safetyAlertService.needsNurseNow(appointment.getId(), appointment.getQueueTicketId())
         );
     }
 
@@ -100,8 +106,6 @@ public class AppointmentController {
     public ResponseEntity<?> scheduleAppointment(@RequestBody ScheduleRequest request) {
         try {
             auditGuard.assertSessionActive();
-            Role currentRole = sessionContext.role();
-            String schedulingReason = currentRole == Role.RECEPTIONIST ? null : request.reason();
             Appointment appointment = appointmentService.scheduleAppointment(new AppointmentService.ScheduleInput(
                     request.patientId(),
                     request.scheduledAt(),
@@ -111,7 +115,8 @@ public class AppointmentController {
                     request.clinicianEmployeeId(),
                     request.departmentCode(),
                     request.departmentName(),
-                    schedulingReason
+                    request.reason(),
+                    request.visitType()
             ));
             log.info("Appointment scheduled via API appointmentId={} patientId={}", appointment.getId(), appointment.getPatientId());
             return ResponseEntity.ok(toView(appointment));
@@ -161,12 +166,10 @@ public class AppointmentController {
                 patientDataAccessService.recordPatientConsent(request.patientId());
             }
 
-            Role currentRole = sessionContext.role();
-            String intakeComplaint = currentRole == Role.RECEPTIONIST ? null : request.complaint();
             AppointmentService.AppointmentCheckInResult result = appointmentService.checkInAppointment(
                     request.patientId(),
                     appointmentId,
-                    intakeComplaint
+                    request.complaint()
             );
             log.info("Appointment check-in via staff API appointmentId={} patientId={}",
                     appointmentId, request.patientId());
@@ -224,7 +227,8 @@ public class AppointmentController {
             String clinicianEmployeeId,
             String departmentCode,
             String departmentName,
-            String reason
+            String reason,
+            Appointment.VisitType visitType
     ) {
     }
 
@@ -262,7 +266,9 @@ public class AppointmentController {
             String reason,
             String checkedInAt,
             UUID queueTicketId,
-            String deactivationReason
+            String deactivationReason,
+            Appointment.VisitType visitType,
+            boolean needsNurseNow
     ) {
     }
 

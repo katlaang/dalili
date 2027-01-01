@@ -15,6 +15,7 @@ import dalili.com.base.repository.queue.QueueTicketCounterRepository;
 import dalili.com.base.repository.queue.QueueTicketRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -69,6 +70,7 @@ public class QueueService {
     private final AuditService auditService;
     private final AuditGuard auditGuard;
     private final SessionContext sessionContext;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * Constructs a new QueueService with required dependencies.
@@ -88,7 +90,8 @@ public class QueueService {
             FacilityWorkflowConfigService facilityWorkflowConfigService,
             AuditService auditService,
             AuditGuard auditGuard,
-            SessionContext sessionContext
+            SessionContext sessionContext,
+            ApplicationEventPublisher eventPublisher
     ) {
         this.queueRepository = queueRepository;
         this.queueTicketCounterRepository = queueTicketCounterRepository;
@@ -99,6 +102,7 @@ public class QueueService {
         this.auditService = auditService;
         this.auditGuard = auditGuard;
         this.sessionContext = sessionContext;
+        this.eventPublisher = eventPublisher;
     }
 
     // ==================== TICKET ISSUANCE ====================
@@ -153,6 +157,8 @@ public class QueueService {
         );
 
         if (existingTicket.isPresent()) {
+            // The open ticket keeps its first complaint, but a new one must still be checked.
+            publishComplaint(existingTicket.get(), initialComplaint);
             return existingTicket.get();
         }
 
@@ -189,7 +195,14 @@ public class QueueService {
                 String.format("Ticket %s issued. Category: %s, Modifier: %s",
                         ticketNumber, category, modifier));
 
+        // Checked with the original text. Only the ticket copy is removed for the front desk.
+        publishComplaint(ticket, initialComplaint);
         return ticket;
+    }
+
+    private void publishComplaint(QueueTicket ticket, String complaint) {
+        eventPublisher.publishEvent(
+                new SafetyEvents.ComplaintReported(ticket.getPatientId(), ticket.getId(), complaint));
     }
 
     /**
@@ -228,6 +241,7 @@ public class QueueService {
                 String.format("EMERGENCY ticket %s issued. Complaint: %s",
                         ticketNumber, initialComplaint));
 
+        publishComplaint(ticket, initialComplaint);
         return ticket;
     }
 

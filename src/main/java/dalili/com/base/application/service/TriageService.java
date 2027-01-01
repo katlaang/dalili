@@ -13,6 +13,7 @@ import dalili.com.base.repository.queue.QueueTicketRepository;
 import dalili.com.base.repository.triage.TriageAssessmentRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -55,6 +56,7 @@ public class TriageService {
     private final AuditGuard auditGuard;
     private final SessionContext sessionContext;
     private final PolicyEscalationService policyEscalationService;
+    private final ApplicationEventPublisher eventPublisher;
 
     public TriageService(
             TriageAssessmentRepository triageRepository,
@@ -65,7 +67,8 @@ public class TriageService {
             AuditService auditService,
             AuditGuard auditGuard,
             SessionContext sessionContext,
-            PolicyEscalationService policyEscalationService
+            PolicyEscalationService policyEscalationService,
+            ApplicationEventPublisher eventPublisher
     ) {
         this.triageRepository = triageRepository;
         this.queueRepository = queueRepository;
@@ -76,6 +79,7 @@ public class TriageService {
         this.auditGuard = auditGuard;
         this.sessionContext = sessionContext;
         this.policyEscalationService = policyEscalationService;
+        this.eventPublisher = eventPublisher;
     }
 
     // ==================== ASSESSMENT CREATION ====================
@@ -114,6 +118,8 @@ public class TriageService {
         log.info("Triage assessment created assessmentId={} patientId={} queueTicketId={}",
                 assessment.getId(), assessment.getPatientId(), queueTicketId);
 
+        eventPublisher.publishEvent(
+                new SafetyEvents.ComplaintReported(patient.getId(), queueTicketId, chiefComplaint));
         return assessment;
     }
 
@@ -250,6 +256,7 @@ public class TriageService {
         log.info("Triage vitals recorded assessmentId={} patientId={} suggestedLevel={}",
                 assessment.getId(), assessment.getPatientId(), assessment.getSystemTriageLevel());
 
+        eventPublisher.publishEvent(new SafetyEvents.TriageLevelChanged(assessment.getId()));
         return assessment;
     }
 
@@ -284,6 +291,7 @@ public class TriageService {
         log.info("Triage red flags recorded assessmentId={} patientId={} hasRedFlags={} suggestedLevel={}",
                 assessment.getId(), assessment.getPatientId(), assessment.hasRedFlags(), assessment.getSystemTriageLevel());
 
+        eventPublisher.publishEvent(new SafetyEvents.TriageLevelChanged(assessment.getId()));
         return assessment;
     }
 
@@ -418,6 +426,7 @@ public class TriageService {
         log.info("Triage overridden assessmentId={} patientId={} systemLevel={} finalLevel={}",
                 assessment.getId(), assessment.getPatientId(), systemLevel, assessment.getFinalTriageLevel());
 
+        eventPublisher.publishEvent(new SafetyEvents.TriageLevelChanged(assessment.getId()));
         return assessment;
     }
 

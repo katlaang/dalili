@@ -280,6 +280,10 @@ public class SecurityConfig {
                                 .requestMatchers(HttpMethod.POST, "/api/encounters/*/addendums/**").hasAnyRole("PHYSICIAN", "NURSE", "ADMIN")
                                 .requestMatchers(HttpMethod.GET, "/api/encounters/*/addendums/**").hasAnyRole("PHYSICIAN", "NURSE", "ADMIN")
 
+                                // Safety alerts. The controller removes clinical detail for the front desk.
+                                .requestMatchers(HttpMethod.GET, "/api/safety-alerts/open").hasAnyRole("RECEPTIONIST", "PHYSICIAN", "NURSE", "ADMIN")
+                                .requestMatchers("/api/safety-alerts/**").hasAnyRole("PHYSICIAN", "NURSE", "ADMIN")
+
                                 // ==================== DEFAULT ====================
 
                                 // All other requests require authentication

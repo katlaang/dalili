@@ -266,6 +266,12 @@ public class TriageService {
         if (vitals.consciousnessLevel() != null) {
             assessment.recordConsciousnessLevel(vitals.consciousnessLevel());
         }
+        if (vitals.supplementalOxygen() != null) {
+            assessment.recordSupplementalOxygen(vitals.supplementalOxygen());
+        }
+        if (vitals.newConfusion() != null) {
+            assessment.recordNewConfusion(vitals.newConfusion());
+        }
 
         // Calculate and set system suggested triage
         applySuggestedTriage(assessment);
@@ -515,8 +521,19 @@ public class TriageService {
             BigDecimal heightCm,
             Integer painScore,
             BigDecimal bloodGlucoseMmol,
-            TriageAssessment.ConsciousnessLevel consciousnessLevel
+            TriageAssessment.ConsciousnessLevel consciousnessLevel,
+            Boolean supplementalOxygen,
+            Boolean newConfusion
     ) {
+        public VitalsInput(
+                BigDecimal temperatureCelsius, Integer heartRateBpm, Integer bloodPressureSystolic,
+                Integer bloodPressureDiastolic, Integer respiratoryRate, Integer oxygenSaturation,
+                BigDecimal weightKg, BigDecimal heightCm, Integer painScore, BigDecimal bloodGlucoseMmol,
+                TriageAssessment.ConsciousnessLevel consciousnessLevel
+        ) {
+            this(temperatureCelsius, heartRateBpm, bloodPressureSystolic, bloodPressureDiastolic, respiratoryRate,
+                    oxygenSaturation, weightKg, heightCm, painScore, bloodGlucoseMmol, consciousnessLevel, null, null);
+        }
     }
 
     public record RedFlagsInput(

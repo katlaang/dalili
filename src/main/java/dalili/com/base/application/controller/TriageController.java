@@ -174,7 +174,9 @@ public class TriageController {
                     request.heightCm(),
                     request.painScore(),
                     request.bloodGlucoseMmol(),
-                    request.consciousnessLevel()
+                    request.consciousnessLevel(),
+                    request.supplementalOxygen(),
+                    request.newConfusion()
             );
             TriageAssessment assessment = triageService.recordVitals(assessmentId, vitals);
             log.info("Triage vitals recorded assessmentId={} patientId={} suggestedLevel={}",
@@ -520,7 +522,13 @@ public class TriageController {
             BigDecimal bloodGlucoseMmol,
 
             @Schema(description = "Level of consciousness (AVPU scale)")
-            TriageAssessment.ConsciousnessLevel consciousnessLevel
+            TriageAssessment.ConsciousnessLevel consciousnessLevel,
+
+            @Schema(description = "Whether the patient was on extra oxygen when saturation was measured")
+            Boolean supplementalOxygen,
+
+            @Schema(description = "Confusion that is new for this patient")
+            Boolean newConfusion
     ) {
     }
 
@@ -707,6 +715,12 @@ public class TriageController {
             @Schema(description = "Level of consciousness")
             TriageAssessment.ConsciousnessLevel consciousnessLevel,
 
+            @Schema(description = "Whether the patient was on extra oxygen when saturation was measured")
+            Boolean supplementalOxygen,
+
+            @Schema(description = "Confusion that is new for this patient")
+            Boolean newConfusion,
+
             @Schema(description = "Calculated BMI")
             BigDecimal bmi,
 
@@ -858,6 +872,8 @@ public class TriageController {
                     a.getPainScore(),
                     a.getBloodGlucoseMmol(),
                     a.getConsciousnessLevel(),
+                    a.getSupplementalOxygen(),
+                    a.getNewConfusion(),
                     a.getBmi(),
                     a.getMeanArterialPressure(),
                     a.hasRedFlags(),

@@ -213,6 +213,31 @@ class SafetyAlertIntegrationTest {
                 "select triage_level from queue_tickets where id = ?", String.class, ticket.getId()));
     }
 
+    /** NEWS2 is not part of the triage policy, so it must keep working when the policy expires. */
+    @Test
+    void earlyWarningScoreAlertsWithAnExpiredPolicyAndAgainOnlyIfWorse() throws IOException {
+        loadPolicy(LocalDate.now().minusDays(1));
+        QueueTicket ticket = walkIn("feels unwell");
+        UUID assessment = triage.beginAssessment(ticket.getId(), "feels unwell").getId();
+
+        triage.recordVitals(assessment, TriageServiceFixture.heartRate(135));
+        assertEquals(List.of(AlertType.EARLY_WARNING_SCORE), alerts(ticket));
+        safety.acknowledge(safety.getTicketView(ticket.getId()).alerts().get(0).getId(), "Doctor told");
+
+        triage.recordVitals(assessment, TriageServiceFixture.heartRate(138));
+        assertEquals(1, alerts(ticket).size());
+
+        triage.recordVitals(assessment, TriageServiceFixture.respiratoryRate(28));
+        triage.recordVitals(assessment, TriageServiceFixture.oxygenSaturation(90));
+        assertEquals(3, alerts(ticket).size());
+        assertEquals(9, safety.getTicketView(ticket.getId()).news2().score());
+        assertEquals("GREEN", jdbc.queryForObject(
+                "select triage_level from queue_tickets where id = ?", String.class, ticket.getId()));
+
+        loginAs(Role.RECEPTIONIST);
+        assertTrue(alertController.getOpenAlerts().stream().noneMatch(a -> ticket.getId().equals(a.queueTicketId())));
+    }
+
     @Test
     void deniedEmergencyWordsDoNotAlert() {
         assertEquals(List.of(), alerts(walkIn("routine refill. denies difficulty breathing")));

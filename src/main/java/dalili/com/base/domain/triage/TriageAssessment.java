@@ -156,6 +156,14 @@ public class TriageAssessment {
     @Column
     private ConsciousnessLevel consciousnessLevel;
 
+    /** Whether the patient was on extra oxygen when saturation was measured. Null if not recorded. */
+    @Column
+    private Boolean supplementalOxygen;
+
+    /** Confusion that is new for this patient. Null if not recorded. */
+    @Column
+    private Boolean newConfusion;
+
     /**
      * Primary presenting complaint in patient's words.
      */
@@ -556,6 +564,14 @@ public class TriageAssessment {
      */
     public void recordConsciousnessLevel(ConsciousnessLevel level) {
         this.consciousnessLevel = level;
+    }
+
+    public void recordSupplementalOxygen(Boolean onOxygen) {
+        this.supplementalOxygen = onOxygen;
+    }
+
+    public void recordNewConfusion(Boolean confused) {
+        this.newConfusion = confused;
     }
 
     // ==================== CLINICAL OBSERVATION SETTERS ====================

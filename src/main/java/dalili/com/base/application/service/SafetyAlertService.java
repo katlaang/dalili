@@ -7,6 +7,7 @@ import dalili.com.base.domain.encounter.repository.EncounterRepository;
 import dalili.com.base.domain.patient.model.Patient;
 import dalili.com.base.domain.queue.QueueTicket;
 import dalili.com.base.domain.safety.ComplaintMatcher;
+import dalili.com.base.domain.safety.News2;
 import dalili.com.base.domain.safety.SafetyAlert;
 import dalili.com.base.domain.safety.SafetyAlert.AlertStatus;
 import dalili.com.base.domain.safety.SafetyAlert.AlertType;
@@ -28,6 +29,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -138,6 +140,26 @@ public class SafetyAlertService {
                         current.getChiefComplaint()));
     }
 
+    /** Does not use the triage policy, so it also works when the policy is out of date. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void checkEarlyWarningScore(SafetyEvents.TriageLevelChanged event) {
+        TriageAssessment current = triageRepository.findById(event.assessmentId()).orElse(null);
+        if (current == null || current.getQueueTicketId() == null) return;
+        News2 news2 = News2.of(current);
+        if (!news2.needsReview()) return;
+
+        // A patient who moves to a more urgent band gets a new alert, even if the first was closed.
+        boolean alreadyRaised = alertRepository.findByQueueTicketIdOrderByCreatedAtDesc(current.getQueueTicketId())
+                .stream().filter(a -> a.getType() == AlertType.EARLY_WARNING_SCORE)
+                .anyMatch(a -> Arrays.stream(News2.Band.values())
+                        .filter(band -> band.compareTo(news2.band()) >= 0)
+                        .anyMatch(band -> a.getFinding().startsWith(band.alertPrefix())));
+        if (!alreadyRaised) {
+            raise(AlertType.EARLY_WARNING_SCORE, current.getPatientId(), current.getQueueTicketId(), null,
+                    news2.describe(), current.getChiefComplaint());
+        }
+    }
+
     private void checkEmergencyWords(UUID patientId, UUID ticketId, UUID appointmentId, String text) {
         if (!policyEscalationService.isAutomatedTriageActive()) {
             log.warn("Emergency word check is off because the triage policy is out of date");
@@ -189,7 +211,12 @@ public class SafetyAlertService {
         boolean alreadyRaised = existing.stream().anyMatch(a -> a.getType() == type
                 && (type != AlertType.EMERGENCY_SIGN || a.getFinding().equals(SafetyAlert.limit(finding))));
         if (alreadyRaised) return;
+        raise(type, patientId, ticketId, appointmentId, finding, reportedText);
+    }
 
+    private void raise(
+            AlertType type, UUID patientId, UUID ticketId, UUID appointmentId, String finding, String reportedText
+    ) {
         alertRepository.save(SafetyAlert.raise(type, patientId, ticketId, appointmentId, finding, reportedText));
         // No clinical detail in the audit text. It stays on the alert.
         auditService.record("SAFETY_ALERT_RAISED", patientId,
@@ -234,7 +261,9 @@ public class SafetyAlertService {
                 .toList();
 
         auditService.record("SAFETY_ALERTS_VIEWED", ticket.getPatientId(), "ticket=" + ticketId);
-        return new TicketSafetyView(alerts, visits, policyEscalationService.isAutomatedTriageActive());
+        News2 news2 = triageRepository.findTopByQueueTicketIdOrderByAssessedAtDesc(ticketId)
+                .map(News2::of).orElse(null);
+        return new TicketSafetyView(alerts, visits, policyEscalationService.isAutomatedTriageActive(), news2);
     }
 
     @Transactional
@@ -264,9 +293,10 @@ public class SafetyAlertService {
     /**
      * @param emergencyCheckActive false when the policy is out of date. No alert then does
      *                             not mean that no emergency sign was reported.
+     * @param news2                null before triage starts
      */
     public record TicketSafetyView(
-            List<SafetyAlert> alerts, List<EarlierVisit> earlierVisits, boolean emergencyCheckActive) {
+            List<SafetyAlert> alerts, List<EarlierVisit> earlierVisits, boolean emergencyCheckActive, News2 news2) {
     }
 
     public record EarlierVisit(

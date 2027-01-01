@@ -53,6 +53,7 @@ jobs:
           --tests "*PolicyExpiryTest"
           --tests "*EmergencyOverrideTest"
           --tests "*DeniedSymptomsTest"
+          --tests "*News2Test"
       - name: Summarise results
         if: always()
         run: |

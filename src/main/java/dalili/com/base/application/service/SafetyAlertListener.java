@@ -38,6 +38,7 @@ public class SafetyAlertListener {
     @TransactionalEventListener(fallbackExecution = true)
     public void onTriageLevel(SafetyEvents.TriageLevelChanged event) {
         run(() -> safetyAlertService.checkForWorsening(event));
+        run(() -> safetyAlertService.checkEarlyWarningScore(event));
     }
 
     private void run(Runnable check) {

@@ -98,7 +98,9 @@ public class SafetyAlert {
         /** The patient has returned with the same problem within 72 hours. */
         REPEAT_COMPLAINT,
         /** Same problem as a visit in the last 30 days, now at a more urgent level. */
-        WORSE_THAN_LAST_VISIT
+        WORSE_THAN_LAST_VISIT,
+        /** Vital signs reach a NEWS2 review threshold. */
+        EARLY_WARNING_SCORE
     }
 
     public enum AlertStatus {OPEN, ACKNOWLEDGED}

@@ -113,6 +113,7 @@ class SafetyAlertIntegrationTest {
         var view = alertController.getOpenAlerts().stream()
                 .filter(a -> ticket.getId().equals(a.queueTicketId())).findFirst().orElseThrow();
         assertEquals("Needs a nurse now", view.message());
+        assertEquals("Synthetic Patient", view.patientName());
         assertNull(view.finding());
         assertNull(view.reportedText());
         assertNull(view.type());

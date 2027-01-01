@@ -70,6 +70,16 @@ class PolicyExpiryTest {
         assertThrows(IllegalStateException.class, () -> policy.evaluate(null, null));
     }
 
+    /** Levels need a policy that is in date. Calling a nurse does not. */
+    @Test
+    void emergencyWordsAreStillFoundAfterThePolicyExpires() {
+        PolicyEscalationService policy = policyExpiring(TODAY.minusDays(1));
+
+        assertFalse(policy.findEmergencySigns("crushing chest pain", TODAY.minusYears(40), Sex.MALE).isEmpty());
+        assertTrue(policy.findEmergencySigns("routine refill", TODAY.minusYears(40), Sex.MALE).isEmpty());
+        assertTrue(policy.findEmergencySigns("denies difficulty breathing", TODAY.minusYears(40), Sex.MALE).isEmpty());
+    }
+
     // ---- Manual triage ----
 
     @Test

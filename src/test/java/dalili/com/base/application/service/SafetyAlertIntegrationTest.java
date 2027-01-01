@@ -252,12 +252,44 @@ class SafetyAlertIntegrationTest {
     }
 
     @Test
-    void expiredPolicyIsReportedAndCheckInStillWorks() throws IOException {
+    void emergencyWordsStillAlertAtCheckInAfterThePolicyExpires() throws IOException {
         loadPolicy(LocalDate.now().minusDays(1));
+        loginAs(Role.RECEPTIONIST);
         QueueTicket ticket = walkIn(EMERGENCY);
 
-        assertEquals(List.of(), alerts(ticket));
-        assertFalse(safety.getTicketView(ticket.getId()).emergencyCheckActive());
+        assertTrue(alertController.getOpenAlerts().stream().anyMatch(a ->
+                ticket.getId().equals(a.queueTicketId()) && "Needs a nurse now".equals(a.message())));
+
+        loginAs(Role.NURSE);
+        TriageAssessment a = triage.beginAssessment(ticket.getId(), EMERGENCY);
+        assertTrue(a.isManualTriageRequired());
+        assertNull(a.getFinalTriageLevel());
+    }
+
+    @Test
+    void emergencyWordsStillAlertAtBookingAfterThePolicyExpires() throws IOException {
+        loadPolicy(LocalDate.now().minusDays(1));
+
+        assertTrue(safety.needsNurseNow(
+                book(Instant.now().plus(5, ChronoUnit.DAYS), EMERGENCY, VisitType.NEW_PROBLEM).getId(), null));
+        assertFalse(safety.needsNurseNow(
+                book(Instant.now().plus(6, ChronoUnit.DAYS), "routine refill", VisitType.NEW_PROBLEM).getId(), null));
+    }
+
+    @Test
+    void emergencyWordsStillAlertAtAppointmentCheckInAfterThePolicyExpires() throws IOException {
+        loadPolicy(LocalDate.now().minusDays(1));
+        assertEquals(List.of(AlertType.EMERGENCY_SIGN), alerts(checkIn(VisitType.FOLLOW_UP, EMERGENCY)));
+    }
+
+    @Test
+    void emergencyInNursingNotesStillAlertsAfterThePolicyExpires() throws IOException {
+        loadPolicy(LocalDate.now().minusDays(1));
+        QueueTicket ticket = walkIn("feels unwell");
+        TriageAssessment a = triage.beginAssessment(ticket.getId(), "feels unwell");
+        triage.recordClinicalObservations(a.getId(), notes("vomiting blood"));
+
+        assertEquals(List.of(AlertType.EMERGENCY_SIGN), alerts(ticket));
     }
 
     // ---- Helpers ----
